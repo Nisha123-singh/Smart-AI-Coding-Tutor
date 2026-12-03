@@ -311,6 +311,66 @@ print(f"Desk area: {calculate_area(2, 1)} sq meters")`,
       },
     ],
   },
+  {
+    id: 'py-5',
+    language: 'python',
+    number: '05',
+    title: 'Lists & Iterating Collections',
+    duration: '8 min',
+    summary: 'Store ordered collections in Python lists and process items cleanly.',
+    explanation: [
+      'A list holds multiple values in order inside square brackets []. You can append new items, read elements by zero-based index, and loop over every item.',
+      'List indexing starts at 0 for the first element, and negative index -1 accesses the last element.',
+    ],
+    theoryPoints: [
+      'Zero-based indexing: Accessing items[0] jumps directly to the first slot in memory.',
+      'Dynamic sizing: Python lists grow or shrink automatically when calling append() or pop().',
+      'Iteration: Looping with for item in items avoids manual index bounds bugs.',
+    ],
+    keyPoints: [
+      'Create a list using square brackets: scores = [85, 92, 78].',
+      'Use len(scores) to count how many elements are inside the list.',
+      'Use scores.append(95) to add a new value to the end.',
+    ],
+    code: `scores = [82, 91, 76, 95]
+scores.append(88)
+
+total = 0
+for score in scores:
+    total += score
+
+average = total / len(scores)
+print(f"Scores count: {len(scores)}")
+print(f"Average score: {average:.1f}")`,
+    codeExplanation: [
+      {
+        lines: 'Lines 1–2',
+        explanation: 'Creates a list of 4 integer scores and appends 88 to the end.',
+      },
+      {
+        lines: 'Lines 4–6',
+        explanation: 'Loops over every score in the list and adds it to total.',
+      },
+      {
+        lines: 'Lines 8–10',
+        explanation: 'Computes the average using len(scores) and prints formatted output.',
+      },
+    ],
+    commonMistakes: [
+      {
+        title: 'Accessing an index past the last item',
+        wrongCode: `nums = [10, 20, 30]\nprint(nums[3])  # IndexError`,
+        rightCode: `nums = [10, 20, 30]\nprint(nums[2])`,
+        reason: 'A 3-item list has valid indices 0, 1, and 2; index 3 is out of range.',
+      },
+      {
+        title: 'Using parentheses instead of square brackets for indexing',
+        wrongCode: `first = nums(0)`,
+        rightCode: `first = nums[0]`,
+        reason: 'Parentheses call functions; square brackets access list elements.',
+      },
+    ],
+  },
 
   // Java Lessons
   {
@@ -558,6 +618,70 @@ print(f"Desk area: {calculate_area(2, 1)} sq meters")`,
         wrongCode: `int square(int n) { return n * n; }\n// Called from static main()`,
         rightCode: `static int square(int n) { return n * n; }`,
         reason: 'A static method like main() cannot call a non-static method directly without creating an instance.',
+      },
+    ],
+  },
+  {
+    id: 'java-5',
+    language: 'java',
+    number: '05',
+    title: 'Java Arrays & Enhanced For-Loops',
+    duration: '8 min',
+    summary: 'Store fixed-size lists of typed values in arrays and traverse them safely.',
+    explanation: [
+      'An array in Java holds a fixed number of values of the same data type. You can declare one directly with curly braces like int[] grades = {88, 94, 79};.',
+      'Use array.length (without parentheses) to check the size, or use an enhanced for-each loop to read each element cleanly.',
+    ],
+    theoryPoints: [
+      'Contiguous typed storage: Every element in int[] must be an int, enabling fast index lookup.',
+      'Bounds checking: Java throws ArrayIndexOutOfBoundsException if you read past grades.length - 1.',
+      'Enhanced for-each syntax: for (int g : grades) visits every item without needing an index variable.',
+    ],
+    keyPoints: [
+      'Array size is read with arr.length (not arr.length()).',
+      'First index is 0 and last valid index is arr.length - 1.',
+      'Use String[] for arrays of text and int[] for arrays of integers.',
+    ],
+    code: `public class Main {
+    public static void main(String[] args) {
+        int[] marks = {84, 91, 78, 96};
+        int sum = 0;
+
+        for (int mark : marks) {
+            sum += mark;
+        }
+
+        double avg = (double) sum / marks.length;
+        System.out.println("Total marks: " + sum);
+        System.out.println("Average: " + avg);
+    }
+}`,
+    codeExplanation: [
+      {
+        lines: 'Lines 3–4',
+        explanation: 'Initializes an int array of 4 values and sets sum to 0.',
+      },
+      {
+        lines: 'Lines 6–8',
+        explanation: 'Uses an enhanced for-each loop to accumulate every mark into sum.',
+      },
+      {
+        lines: 'Lines 10–12',
+        explanation: 'Casts sum to double so division keeps decimal places, then prints both results.',
+      },
+    ],
+    commonMistakes: [
+      {
+        title: 'Using <= instead of < in index loops',
+        wrongCode: `for (int i = 0; i <= marks.length; i++) {\n    sum += marks[i];\n}`,
+        rightCode: `for (int i = 0; i < marks.length; i++) {\n    sum += marks[i];\n}`,
+        reason: 'Index marks.length is one past the end of the array and causes a runtime exception.',
+      },
+      {
+        title: 'Writing marks.length() with parentheses',
+        wrongCode: `int count = marks.length();`,
+        rightCode: `int count = marks.length;`,
+        reason: 'For arrays, length is a field without parentheses; length() is for String.',
       },
     ],
   },
@@ -811,6 +935,72 @@ int main() {
       },
     ],
   },
+  {
+    id: 'cpp-5',
+    language: 'cpp',
+    number: '05',
+    title: 'Vectors & Dynamic Arrays',
+    duration: '8 min',
+    summary: 'Use std::vector to store resizable lists of numbers safely in C++.',
+    explanation: [
+      'While raw C++ arrays have a fixed size, std::vector from the <vector> header grows automatically as you push_back() new items.',
+      'Range-based for loops (for (int x : nums)) make reading every element simple and bug-free.',
+    ],
+    theoryPoints: [
+      'STL containers: std::vector manages heap memory automatically, preventing manual new/delete leaks.',
+      'Dynamic capacity: push_back() appends elements in amortized O(1) time.',
+      'Type templates: vector<int> specifies the element type inside angle brackets.',
+    ],
+    keyPoints: [
+      'Include <vector> before declaring std::vector<int>.',
+      'Use .size() to get the number of elements stored.',
+      'Use .push_back(value) to append an item to the end.',
+    ],
+    code: `#include <iostream>
+#include <vector>
+
+int main() {
+    std::vector<int> nums = {10, 20, 30};
+    nums.push_back(40);
+
+    int total = 0;
+    for (int n : nums) {
+        total += n;
+    }
+
+    std::cout << "Count: " << nums.size() << std::endl;
+    std::cout << "Sum: " << total << std::endl;
+    return 0;
+}`,
+    codeExplanation: [
+      {
+        lines: 'Lines 5–6',
+        explanation: 'Creates a vector with 3 integers and appends 40 using push_back().',
+      },
+      {
+        lines: 'Lines 8–11',
+        explanation: 'Loops through every element in nums and adds it to total.',
+      },
+      {
+        lines: 'Lines 13–14',
+        explanation: 'Prints the vector size (4) and total sum (100).',
+      },
+    ],
+    commonMistakes: [
+      {
+        title: 'Forgetting #include <vector>',
+        wrongCode: `std::vector<int> v; // Missing header`,
+        rightCode: `#include <vector>\nstd::vector<int> v;`,
+        reason: 'C++ requires including the <vector> header to use std::vector.',
+      },
+      {
+        title: 'Reading out-of-bounds index with []',
+        wrongCode: `std::vector<int> v = {1, 2};\nstd::cout << v[5];`,
+        rightCode: `std::vector<int> v = {1, 2};\nstd::cout << v.at(1);`,
+        reason: 'Accessing index 5 on a 2-element vector is undefined behavior; stay within 0 to size()-1.',
+      },
+    ],
+  },
 
   // SQL Lessons
   {
@@ -1037,6 +1227,72 @@ SELECT * FROM students WHERE id = 4;`,
         wrongCode: `INSERT INTO students (id, name, track) VALUES (5, 'Sam');`,
         rightCode: `INSERT INTO students (id, name, track) VALUES (5, 'Sam', 'SQL');`,
         reason: 'Every column listed in INSERT INTO must have a corresponding value in VALUES.',
+      },
+    ],
+  },
+  {
+    id: 'sql-5',
+    language: 'sql',
+    number: '05',
+    title: 'Combining Tables with JOIN',
+    duration: '8 min',
+    summary: 'Connect related rows across two tables using INNER JOIN and ON.',
+    explanation: [
+      'Real databases split data into separate tables (like students and courses) to avoid repeating information.',
+      'INNER JOIN matches rows between two tables whenever their shared key columns (like course_id = id) match.',
+    ],
+    theoryPoints: [
+      'Relational keys: A foreign key in one table references a primary key in another table.',
+      'Table aliases: Short names like s and c keep JOIN queries readable and prevent ambiguous column names.',
+      'INNER JOIN behavior: Returns only pairs that have matching keys in both tables.',
+    ],
+    keyPoints: [
+      'Always specify how tables match using the ON clause.',
+      'Prefix shared column names with table aliases like s.name.',
+      'Test small SELECT joins before combining multiple tables.',
+    ],
+    code: `CREATE TABLE courses (
+    id INT PRIMARY KEY,
+    title TEXT
+);
+CREATE TABLE enrollments (
+    student_name TEXT,
+    course_id INT
+);
+
+INSERT INTO courses VALUES (1, 'Java Basics'), (2, 'Python Data');
+INSERT INTO enrollments VALUES ('Maya', 1), ('Liam', 2), ('Noah', 1);
+
+SELECT e.student_name, c.title AS course
+FROM enrollments e
+INNER JOIN courses c ON e.course_id = c.id
+ORDER BY e.student_name;`,
+    codeExplanation: [
+      {
+        lines: 'Lines 1–11',
+        explanation: 'Creates courses and enrollments tables and inserts sample rows.',
+      },
+      {
+        lines: 'Lines 13–15',
+        explanation: 'Joins enrollments (e) with courses (c) where course_id matches course id.',
+      },
+      {
+        lines: 'Line 16',
+        explanation: 'Sorts matched student enrollments alphabetically by student_name.',
+      },
+    ],
+    commonMistakes: [
+      {
+        title: 'Omitting the ON join condition',
+        wrongCode: `SELECT * FROM enrollments INNER JOIN courses;`,
+        rightCode: `SELECT * FROM enrollments e INNER JOIN courses c ON e.course_id = c.id;`,
+        reason: 'Without ON, SQL pairs every row with every other row (a Cartesian product).',
+      },
+      {
+        title: 'Ambiguous column reference without alias',
+        wrongCode: `SELECT id FROM enrollments JOIN courses ON enrollments.course_id = courses.id;`,
+        rightCode: `SELECT c.id FROM enrollments e JOIN courses c ON e.course_id = c.id;`,
+        reason: 'When both tables share a column name, qualify it with a table name or alias.',
       },
     ],
   },

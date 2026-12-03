@@ -1,13 +1,4 @@
-export async function postJson<TResponse>(url: string, body: unknown): Promise<TResponse> {
-  const response = await fetch(url, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Accept: 'application/json',
-    },
-    body: JSON.stringify(body),
-  });
-
+async function parseJsonResponse<TResponse>(response: Response): Promise<TResponse> {
   const rawText = await response.text();
   const contentType = response.headers.get('content-type') || '';
 
@@ -50,4 +41,61 @@ export async function postJson<TResponse>(url: string, body: unknown): Promise<T
   }
 
   return parsed;
+}
+
+export async function postJson<TResponse>(
+  url: string,
+  body: unknown,
+  token?: string | null
+): Promise<TResponse> {
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    Accept: 'application/json',
+  };
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+
+  const response = await fetch(url, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(body),
+  });
+
+  return parseJsonResponse<TResponse>(response);
+}
+
+export async function getJson<TResponse>(url: string, token?: string | null): Promise<TResponse> {
+  const headers: Record<string, string> = {
+    Accept: 'application/json',
+  };
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+
+  const response = await fetch(url, {
+    method: 'GET',
+    headers,
+  });
+
+  return parseJsonResponse<TResponse>(response);
+}
+
+export async function deleteJson<TResponse>(
+  url: string,
+  token?: string | null
+): Promise<TResponse> {
+  const headers: Record<string, string> = {
+    Accept: 'application/json',
+  };
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+
+  const response = await fetch(url, {
+    method: 'DELETE',
+    headers,
+  });
+
+  return parseJsonResponse<TResponse>(response);
 }

@@ -16,6 +16,10 @@ export const CODING_PROBLEMS: CodingProblem[] = [
     sampleInput: '4\n2 7 11 15\n9',
     sampleOutput: '0 1',
     sampleExplanation: 'nums[0] + nums[1] = 2 + 7 = 9, so the indices are 0 and 1.',
+    hints: [
+      'A simple approach uses two nested loops: for i from 0 to n-1 and j from i+1 to n-1, check if nums[i] + nums[j] == target.',
+      'For an O(n) solution, store each visited number and its index in a map/dictionary, and check if (target - nums[i]) is already in the map.',
+    ],
     starterCode: {
       python: `n = int(input())
 nums = list(map(int, input().split()))
@@ -79,6 +83,10 @@ int main() {
     sampleInput: '121',
     sampleOutput: 'true',
     sampleExplanation: '121 reads as 121 from left to right and from right to left.',
+    hints: [
+      'If n < 0, print "false" immediately since negative signs break symmetry.',
+      'Either convert n to a string and compare it with its reverse, or reverse the digits mathematically using % 10 and // 10.',
+    ],
     starterCode: {
       python: `n = int(input().strip())
 
@@ -130,6 +138,10 @@ int main() {
     sampleInput: '  hello   world coding  ',
     sampleOutput: 'coding world hello',
     sampleExplanation: 'Extra spaces are removed and the three words appear in reverse order.',
+    hints: [
+      'Split the string by whitespace so consecutive spaces are collapsed automatically (e.g., s.split() in Python or stringstream in C++).',
+      'Reverse the list of words and join them back using a single space " ".',
+    ],
     starterCode: {
       python: `s = input()
 
@@ -181,6 +193,10 @@ int main() {
     sampleInput: '5',
     sampleOutput: '1 2 Fizz 4 Buzz',
     sampleExplanation: '3 is divisible by 3 (Fizz) and 5 is divisible by 5 (Buzz).',
+    hints: [
+      'Check divisibility by BOTH 3 and 5 (i % 15 == 0) BEFORE checking i % 3 == 0 or i % 5 == 0.',
+      'Collect the tokens in a list/builder and join them with spaces so there is no trailing space if unnecessary.',
+    ],
     starterCode: {
       python: `n = int(input())
 
@@ -231,6 +247,10 @@ int main() {
     sampleInput: '9\n-2 1 -3 4 -1 2 1 -5 4',
     sampleOutput: '6',
     sampleExplanation: 'The subarray [4, -1, 2, 1] has the largest sum = 6.',
+    hints: [
+      'Use Kadane’s Algorithm: track current_sum and best_sum initialized to nums[0].',
+      'At each element x starting from index 1, update current_sum = max(x, current_sum + x) and best_sum = max(best_sum, current_sum).',
+    ],
     starterCode: {
       python: `n = int(input())
 nums = list(map(int, input().split()))
@@ -287,6 +307,10 @@ int main() {
     sampleInput: 'abcabcbb',
     sampleOutput: '3',
     sampleExplanation: 'The answer is "abc", which has length 3.',
+    hints: [
+      'Use a sliding window with two pointers (left and right) plus a set or last-seen index map.',
+      'When s[right] was already seen inside the current window, jump left to last_seen[s[right]] + 1.',
+    ],
     starterCode: {
       python: `s = input().rstrip("\\n")
 
@@ -338,6 +362,10 @@ int main() {
     sampleInput: '6\n-1 0 3 5 9 12\n9',
     sampleOutput: '4',
     sampleExplanation: '9 exists in nums and its index is 4.',
+    hints: [
+      'Maintain low = 0 and high = n - 1. While low <= high, compute mid = low + (high - low) / 2.',
+      'If nums[mid] == target, print mid and exit; if nums[mid] < target, move low = mid + 1; else high = mid - 1.',
+    ],
     starterCode: {
       python: `n = int(input())
 nums = list(map(int, input().split()))
@@ -398,6 +426,10 @@ int main() {
     sampleInput: '4',
     sampleOutput: '5',
     sampleExplanation: 'The 5 ways are: 1+1+1+1, 1+1+2, 1+2+1, 2+1+1, 2+2.',
+    hints: [
+      'To reach step i, you must come from step i-1 (1-step) or step i-2 (2-step), so ways(i) = ways(i-1) + ways(i-2).',
+      'Avoid plain recursion for larger n (like n=20). Use a bottom-up loop with two variables a=1, b=2.',
+    ],
     starterCode: {
       python: `n = int(input())
 
@@ -449,6 +481,10 @@ int main() {
     sampleInput: '4\n1 3\n2 6\n8 10\n15 18',
     sampleOutput: '1 6\n8 10\n15 18',
     sampleExplanation: '[1, 3] and [2, 6] overlap and merge into [1, 6].',
+    hints: [
+      'First sort all intervals by their start value in ascending order.',
+      'Iterate through sorted intervals: if current.start <= last_merged.end, update last_merged.end = max(last_merged.end, current.end); otherwise append current.',
+    ],
     starterCode: {
       python: `n = int(input())
 intervals = [tuple(map(int, input().split())) for _ in range(n)]
@@ -509,6 +545,10 @@ int main() {
     sampleInput: 'horse\nros',
     sampleOutput: '3',
     sampleExplanation: 'horse -> rorse (replace h with r) -> rose (remove r) -> ros (remove e).',
+    hints: [
+      'Create a 2D DP table dp[i][j] representing the edit distance between the first i chars of word1 and first j chars of word2.',
+      'Base cases: dp[i][0] = i and dp[0][j] = j. Transition: if word1[i-1] == word2[j-1], dp[i][j] = dp[i-1][j-1]; else 1 + min(dp[i-1][j], dp[i][j-1], dp[i-1][j-1]).',
+    ],
     starterCode: {
       python: `w1 = input().strip()
 w2 = input().strip()

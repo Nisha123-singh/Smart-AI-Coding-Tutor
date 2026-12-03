@@ -1,16 +1,23 @@
 import { useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowRight,
   Check,
   CheckCircle2,
   Clock,
   Copy,
+  Lightbulb,
   Loader2,
   Play,
   RotateCcw,
   Send,
   XCircle,
+  Zap,
 } from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
+import { usePortalAuth } from '../context/PortalAuthContext';
+import { usePreferences } from '../context/PreferencesContext';
+import { useToast } from '../context/ToastContext';
 import { CODING_PROBLEMS } from '../data/codingProblems';
 import { postJson } from '../utils/api';
 import type {
@@ -19,6 +26,12 @@ import type {
   CodingTopic,
   DifficultyLevel,
 } from '../types';
+import { SyntaxCodeEditor } from './SyntaxCodeEditor';
+
+interface CodingPracticeSectionProps {
+  solvedProblems?: string[];
+  onProblemSolved?: (problemId: string) => void;
+}
 
 type TopicFilter = 'All' | CodingTopic;
 type DifficultyFilter = 'All' | DifficultyLevel;
@@ -90,19 +103,34 @@ function getDifficultyTextColor(level: DifficultyLevel): string {
   return 'text-red-700';
 }
 
-export function CodingPracticeSection() {
+export function CodingPracticeSection({
+  solvedProblems = [],
+  onProblemSolved,
+}: CodingPracticeSectionProps) {
+  const { user } = useAuth();
+  const { studentSession } = usePortalAuth();
+  const { t, uiLang } = usePreferences();
+  const isHi = uiLang === 'hi';
+  const { showToast } = useToast();
   const [topicFilter, setTopicFilter] = useState<TopicFilter>('All');
   const [difficultyFilter, setDifficultyFilter] = useState<DifficultyFilter>('All');
   const [selectedProblemId, setSelectedProblemId] = useState<string>(CODING_PROBLEMS[0].id);
   const [language, setLanguage] = useState<CodingLanguageId>('python');
   const [codeDrafts, setCodeDrafts] = useState<Record<string, string>>({});
-  const [solvedIds, setSolvedIds] = useState<string[]>(loadSolvedIds);
+  const [localSolvedIds, setLocalSolvedIds] = useState<string[]>(loadSolvedIds);
+  const [revealedHintsByProblem, setRevealedHintsByProblem] = useState<Record<string, number>>({});
   const [executingMode, setExecutingMode] = useState<'run' | 'submit' | null>(null);
   const [executionResult, setExecutionResult] = useState<CodingExecutionResponse | null>(null);
   const [activeCaseIndex, setActiveCaseIndex] = useState<number>(0);
   const [apiError, setApiError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [resetAnimCounter, setResetAnimCounter] = useState(0);
   const editorRef = useRef<HTMLTextAreaElement>(null);
+
+  const solvedIds = useMemo(
+    () => Array.from(new Set([...localSolvedIds, ...solvedProblems])),
+    [localSolvedIds, solvedProblems]
+  );
 
   const filteredProblems = useMemo(() => {
     return CODING_PROBLEMS.filter((p) => {
@@ -122,14 +150,32 @@ export function CodingPracticeSection() {
 
   const draftKey = `${activeProblem.id}:${language}`;
   const currentCode = codeDrafts[draftKey] ?? activeProblem.starterCode[language];
-  const lineCount = Math.max(currentCode.split('\n').length, 14);
   const activeLangMeta = LANGUAGES.find((l) => l.id === language) ?? LANGUAGES[0];
+  const availableHints = activeProblem.hints ?? [];
+  const revealedHintCount = revealedHintsByProblem[activeProblem.id] ?? 0;
 
   const handleSelectProblem = (problemId: string) => {
     setSelectedProblemId(problemId);
     setExecutionResult(null);
     setActiveCaseIndex(0);
     setApiError(null);
+  };
+
+  const nextUnsolvedProblem = useMemo(() => {
+    return (
+      CODING_PROBLEMS.find((p) => p.id !== activeProblem.id && !solvedIds.includes(p.id)) ??
+      CODING_PROBLEMS.find((p) => p.id !== activeProblem.id) ??
+      null
+    );
+  }, [activeProblem.id, solvedIds]);
+
+  const codingProgressPct = Math.round((solvedIds.length / CODING_PROBLEMS.length) * 100);
+
+  const handleRevealNextHint = () => {
+    setRevealedHintsByProblem((prev) => ({
+      ...prev,
+      [activeProblem.id]: Math.min((prev[activeProblem.id] ?? 0) + 1, availableHints.length),
+    }));
   };
 
   const handleCodeChange = (next: string) => {
@@ -147,6 +193,8 @@ export function CodingPracticeSection() {
     });
     setExecutionResult(null);
     setApiError(null);
+    setResetAnimCounter((n) => n + 1);
+    showToast(t.codingPractice.resetToast, 'info');
     editorRef.current?.focus();
   };
 
@@ -154,6 +202,7 @@ export function CodingPracticeSection() {
     try {
       await navigator.clipboard.writeText(currentCode);
       setCopied(true);
+      showToast(t.codingPractice.copiedToast, 'success');
       setTimeout(() => setCopied(false), 1800);
     } catch {
       // Ignore clipboard failures cleanly
@@ -166,19 +215,28 @@ export function CodingPracticeSection() {
     setApiError(null);
 
     try {
-      const result = await postJson<CodingExecutionResponse>('/api/coding-practice/execute', {
-        problemId: activeProblem.id,
-        language,
-        code: currentCode,
-        mode,
-      });
+      const result = await postJson<CodingExecutionResponse>(
+        '/api/coding-practice/execute',
+        {
+          problemId: activeProblem.id,
+          language,
+          code: currentCode,
+          mode,
+          userId: studentSession?.user.id ?? user?.uid ?? 'guest',
+          userName: studentSession?.user.name ?? user?.displayName ?? undefined,
+          userEmail: studentSession?.user.email ?? user?.email ?? null,
+        },
+        studentSession?.token
+      );
 
       setExecutionResult(result);
       const firstFailIdx = result.results.findIndex((r) => !r.passed);
       setActiveCaseIndex(firstFailIdx >= 0 ? firstFailIdx : 0);
 
       if (mode === 'submit' && result.verdict === 'Accepted') {
-        setSolvedIds((prev) => {
+        showToast(t.codingPractice.acceptedToast, 'success');
+        onProblemSolved?.(activeProblem.id);
+        setLocalSolvedIds((prev) => {
           if (prev.includes(activeProblem.id)) return prev;
           const next = [...prev, activeProblem.id];
           try {
@@ -188,9 +246,15 @@ export function CodingPracticeSection() {
           }
           return next;
         });
+      } else if (result.verdict === 'Accepted') {
+        showToast(t.codingPractice.acceptedSample, 'success');
+      } else {
+        showToast(t.codingPractice.wrongAnswerToast, 'error');
       }
     } catch (err) {
-      setApiError(err instanceof Error ? err.message : 'Unable to execute code right now.');
+      const msg = err instanceof Error ? err.message : 'Unable to execute code right now.';
+      setApiError(msg);
+      showToast(msg, 'error');
     } finally {
       setExecutingMode(null);
     }
@@ -202,23 +266,30 @@ export function CodingPracticeSection() {
     <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8 sm:py-10 space-y-6">
       {/* Header & Filters */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-slate-200 pb-5">
-        <div className="space-y-1">
+        <div className="space-y-2">
           <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">
-            Coding Practice
+            {t.codingPractice.title}
           </h1>
-          <p className="text-sm text-slate-600">
-            Solve real programming challenges in Python, Java, or C++ ·{' '}
-            <span className="tabular-nums font-medium text-slate-800">
-              {solvedIds.length}/{CODING_PROBLEMS.length} solved
+          <div className="flex flex-wrap items-center gap-3 text-sm text-slate-600">
+            <span>{t.codingPractice.subtitlePrefix}</span>
+            <span aria-hidden="true">·</span>
+            <span className="tabular-nums font-semibold text-slate-800">
+              {solvedIds.length}/{CODING_PROBLEMS.length} {t.codingPractice.solvedLabel} ({codingProgressPct}%)
             </span>
-          </p>
+          </div>
+          <div className="h-2 w-full max-w-sm bg-slate-200/80 rounded-full overflow-hidden">
+            <div
+              className="h-full futuristic-progress-fill rounded-full"
+              style={{ width: `${codingProgressPct}%` }}
+            />
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
           {/* Topic Selector */}
           <div className="flex items-center gap-2">
             <label htmlFor="coding-topic-filter" className="text-xs font-medium text-slate-600">
-              Topic
+              {t.codingPractice.topicLabel}
             </label>
             <select
               id="coding-topic-filter"
@@ -229,11 +300,11 @@ export function CodingPracticeSection() {
                 setExecutionResult(null);
                 setApiError(null);
               }}
-              className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-sky-600 cursor-pointer"
+              className="rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-sky-600 cursor-pointer"
             >
-              {TOPICS.map((t) => (
-                <option key={t} value={t}>
-                  {t === 'All' ? 'All Topics' : t}
+              {TOPICS.map((topicItem) => (
+                <option key={topicItem} value={topicItem}>
+                  {topicItem === 'All' ? t.codingPractice.allTopics : topicItem}
                 </option>
               ))}
             </select>
@@ -243,7 +314,7 @@ export function CodingPracticeSection() {
           <div
             role="tablist"
             aria-label="Filter problems by difficulty"
-            className="inline-flex items-center gap-1 p-1 bg-slate-200/70 rounded-lg"
+            className="inline-flex items-center gap-1 p-1 bg-slate-200/70 rounded-xl"
           >
             {DIFFICULTIES.map((diff) => (
               <button
@@ -256,13 +327,13 @@ export function CodingPracticeSection() {
                   setExecutionResult(null);
                   setApiError(null);
                 }}
-                className={`px-3 py-1.5 text-xs sm:text-sm font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`px-3 py-1.5 text-xs sm:text-sm font-medium rounded-lg transition-all whitespace-nowrap shrink-0 cursor-pointer ${
                   difficultyFilter === diff
                     ? 'bg-white text-slate-900 shadow-sm font-semibold'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                {diff}
+                {diff === 'All' ? t.codingPractice.allDifficulties : diff}
               </button>
             ))}
           </div>
@@ -274,21 +345,19 @@ export function CodingPracticeSection() {
         {/* LEFT PANEL: Coding Questions & Problem Statement */}
         <section
           aria-label="Coding Questions"
-          className="lg:col-span-5 bg-white border border-slate-200 rounded-xl flex flex-col overflow-hidden"
+          className="lg:col-span-5 bg-white border border-slate-200 rounded-2xl flex flex-col overflow-hidden shadow-sm"
         >
           {/* Question List */}
           <div className="border-b border-slate-200">
             <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
               <span className="text-xs font-semibold text-slate-700">
-                Problems ({filteredProblems.length})
+                {t.codingPractice.problemsHeading} ({filteredProblems.length})
               </span>
-              <span className="text-xs text-slate-500">Select a question to solve</span>
+              <span className="text-xs text-slate-500">{t.codingPractice.selectQuestionHint}</span>
             </div>
 
             {filteredProblems.length === 0 ? (
-              <div className="p-5 text-sm text-slate-600">
-                No questions match the selected topic and difficulty. Try changing the filters above.
-              </div>
+              <div className="p-5 text-sm text-slate-600">{t.codingPractice.noMatch}</div>
             ) : (
               <div className="max-h-56 overflow-y-auto divide-y divide-slate-100">
                 {filteredProblems.map((problem) => {
@@ -328,7 +397,7 @@ export function CodingPracticeSection() {
                       {isSolved && (
                         <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 shrink-0">
                           <CheckCircle2 className="w-4 h-4" />
-                          Solved
+                          {t.codingPractice.solvedBadge}
                         </span>
                       )}
                     </button>
@@ -339,10 +408,12 @@ export function CodingPracticeSection() {
           </div>
 
           {/* Active Problem Statement */}
-          <div className="p-5 sm:p-6 space-y-5 flex-1 overflow-y-auto">
+          <div key={activeProblem.id} className="p-5 sm:p-6 space-y-5 flex-1 overflow-y-auto reveal-up">
             <div className="space-y-1.5">
               <div className="flex items-center gap-2 text-xs text-slate-500">
-                <span className="font-mono tabular-nums">Problem {activeProblem.number}</span>
+                <span className="font-mono tabular-nums text-sky-700 font-semibold">
+                  {t.codingPractice.problemPrefix} {activeProblem.number}
+                </span>
                 <span aria-hidden="true">·</span>
                 <span>{activeProblem.topic}</span>
                 <span aria-hidden="true">·</span>
@@ -357,16 +428,22 @@ export function CodingPracticeSection() {
 
             <div className="space-y-3 text-sm">
               <div className="space-y-1">
-                <h3 className="text-xs font-semibold text-slate-900">Input Format</h3>
+                <h3 className="text-xs font-semibold text-slate-900">
+                  {t.codingPractice.inputFormat}
+                </h3>
                 <p className="text-slate-700 leading-relaxed">{activeProblem.inputFormat}</p>
               </div>
               <div className="space-y-1">
-                <h3 className="text-xs font-semibold text-slate-900">Output Format</h3>
+                <h3 className="text-xs font-semibold text-slate-900">
+                  {t.codingPractice.outputFormat}
+                </h3>
                 <p className="text-slate-700 leading-relaxed">{activeProblem.outputFormat}</p>
               </div>
               <div className="space-y-1">
-                <h3 className="text-xs font-semibold text-slate-900">Constraints</h3>
-                <p className="font-mono text-xs text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2">
+                <h3 className="text-xs font-semibold text-slate-900">
+                  {t.codingPractice.constraints}
+                </h3>
+                <p className="font-mono text-xs text-slate-700 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2">
                   {activeProblem.constraints}
                 </p>
               </div>
@@ -375,23 +452,68 @@ export function CodingPracticeSection() {
             {/* Sample Input & Sample Output */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1.5">
-                <div className="text-xs font-semibold text-slate-800">Sample Input</div>
-                <pre className="p-3 rounded-lg bg-slate-900 text-slate-100 font-mono text-xs overflow-x-auto leading-relaxed">
+                <div className="text-xs font-semibold text-slate-800">
+                  {t.codingPractice.sampleInput}
+                </div>
+                <pre className="p-3 rounded-xl bg-slate-900 border border-slate-800 text-slate-100 font-mono text-xs overflow-x-auto leading-relaxed">
                   {activeProblem.sampleInput}
                 </pre>
               </div>
               <div className="space-y-1.5">
-                <div className="text-xs font-semibold text-slate-800">Sample Output</div>
-                <pre className="p-3 rounded-lg bg-slate-900 text-slate-100 font-mono text-xs overflow-x-auto leading-relaxed">
+                <div className="text-xs font-semibold text-slate-800">
+                  {t.codingPractice.sampleOutput}
+                </div>
+                <pre className="p-3 rounded-xl bg-slate-900 border border-slate-800 text-slate-100 font-mono text-xs overflow-x-auto leading-relaxed">
                   {activeProblem.sampleOutput}
                 </pre>
               </div>
             </div>
 
-            <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-700 leading-relaxed">
-              <span className="font-semibold text-slate-900">Example Note: </span>
+            <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-700 leading-relaxed">
+              <span className="font-semibold text-slate-900">{t.codingPractice.exampleNote} </span>
               {activeProblem.sampleExplanation}
             </div>
+
+            {/* Progressive Problem Hints */}
+            {availableHints.length > 0 && (
+              <div className="p-4 rounded-xl bg-sky-50/70 border border-sky-200 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-900">
+                    <Lightbulb className="w-4 h-4 text-sky-600" />
+                    <span>
+                      {t.codingPractice.hintsTitle} ({revealedHintCount}/{availableHints.length})
+                    </span>
+                  </div>
+                  {revealedHintCount < availableHints.length && (
+                    <button
+                      type="button"
+                      onClick={handleRevealNextHint}
+                      className="px-2.5 py-1 rounded-lg bg-white border border-sky-200 text-xs font-semibold text-sky-800 hover:bg-sky-100 transition-colors cursor-pointer"
+                    >
+                      {revealedHintCount === 0
+                        ? t.codingPractice.showHint
+                        : t.codingPractice.nextHint}
+                    </button>
+                  )}
+                </div>
+
+                {revealedHintCount > 0 && (
+                  <ol className="space-y-2 text-xs text-slate-700 leading-relaxed">
+                    {availableHints.slice(0, revealedHintCount).map((hintText, idx) => (
+                      <li
+                        key={idx}
+                        className="p-2.5 rounded-lg bg-white border border-sky-200/80"
+                      >
+                        <span className="font-semibold text-sky-800">
+                          {t.codingPractice.hintPrefix} {idx + 1}:{' '}
+                        </span>
+                        {hintText}
+                      </li>
+                    ))}
+                  </ol>
+                )}
+              </div>
+            )}
           </div>
         </section>
 
@@ -401,14 +523,14 @@ export function CodingPracticeSection() {
           className="lg:col-span-7 flex flex-col gap-5"
         >
           {/* Editor Card */}
-          <div className="bg-slate-900 rounded-xl border border-slate-800 overflow-hidden flex flex-col min-h-[420px]">
+          <div className="bg-[#070b1a] rounded-2xl border border-indigo-500/30 shadow-lg overflow-hidden flex flex-col min-h-[420px]">
             {/* Editor Toolbar */}
-            <div className="px-4 py-2.5 bg-slate-800/80 border-b border-slate-800 flex flex-wrap items-center justify-between gap-3">
+            <div className="px-4 py-2.5 bg-[#0d1530] border-b border-indigo-500/20 flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-3">
                 <div
                   role="tablist"
                   aria-label="Select programming language"
-                  className="inline-flex items-center gap-1 p-1 bg-slate-900/90 rounded-lg"
+                  className="inline-flex items-center gap-1 p-1 bg-[#070b1a] border border-indigo-500/20 rounded-xl"
                 >
                   {LANGUAGES.map((lang) => (
                     <button
@@ -421,9 +543,9 @@ export function CodingPracticeSection() {
                         setExecutionResult(null);
                         setApiError(null);
                       }}
-                      className={`px-3 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                      className={`px-3 py-1 text-xs font-medium rounded-lg transition-all whitespace-nowrap shrink-0 cursor-pointer ${
                         language === lang.id
-                          ? 'bg-sky-600 text-white font-semibold'
+                          ? 'bg-gradient-to-r from-violet-600 to-blue-600 text-white font-semibold shadow-sm'
                           : 'text-slate-300 hover:text-white'
                       }`}
                     >
@@ -431,7 +553,7 @@ export function CodingPracticeSection() {
                     </button>
                   ))}
                 </div>
-                <span className="font-mono text-xs text-slate-400 hidden sm:inline">
+                <span className="font-mono text-xs text-cyan-300/80 hidden sm:inline">
                   {activeLangMeta.ext}
                 </span>
               </div>
@@ -440,93 +562,65 @@ export function CodingPracticeSection() {
                 <button
                   type="button"
                   onClick={handleResetStarter}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-200 transition-colors cursor-pointer whitespace-nowrap"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#162044] hover:bg-[#1e2c5c] text-xs font-medium text-slate-200 transition-colors cursor-pointer whitespace-nowrap"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
-                  Reset
+                  {t.codingPractice.reset}
                 </button>
                 <button
                   type="button"
                   onClick={handleCopyCode}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-200 transition-colors cursor-pointer whitespace-nowrap"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#162044] hover:bg-[#1e2c5c] text-xs font-medium text-slate-200 transition-colors cursor-pointer whitespace-nowrap"
                 >
                   {copied ? (
                     <>
                       <Check className="w-3.5 h-3.5 text-emerald-400" />
-                      Copied
+                      {t.codingPractice.copied}
                     </>
                   ) : (
                     <>
                       <Copy className="w-3.5 h-3.5" />
-                      Copy
+                      {t.codingPractice.copy}
                     </>
                   )}
                 </button>
               </div>
             </div>
 
-            {/* Line-Numbered Editor */}
-            <div className="flex flex-1 overflow-auto max-h-[380px]">
-              <div
-                aria-hidden="true"
-                className="py-4 px-3 text-right font-mono text-xs sm:text-sm text-slate-500 select-none bg-slate-900 border-r border-slate-800 tabular-nums leading-6"
-              >
-                {Array.from({ length: lineCount }, (_, idx) => (
-                  <div key={idx}>{idx + 1}</div>
-                ))}
-              </div>
-
-              <label htmlFor="coding-practice-editor" className="sr-only">
-                Solution code editor
-              </label>
-              <textarea
-                ref={editorRef}
-                id="coding-practice-editor"
-                value={currentCode}
-                spellCheck={false}
-                placeholder="Write your solution code here..."
-                onChange={(e) => handleCodeChange(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Tab') {
-                    e.preventDefault();
-                    const target = e.currentTarget;
-                    const start = target.selectionStart;
-                    const end = target.selectionEnd;
-                    const updated =
-                      currentCode.substring(0, start) + '    ' + currentCode.substring(end);
-                    handleCodeChange(updated);
-                    requestAnimationFrame(() => {
-                      target.selectionStart = start + 4;
-                      target.selectionEnd = start + 4;
-                    });
-                  }
-                }}
-                className="flex-1 w-full bg-slate-900 text-slate-100 placeholder:text-slate-500 font-mono text-xs sm:text-sm p-4 leading-6 resize-none focus:outline-none min-h-[320px]"
-              />
-            </div>
+            {/* Syntax-Highlighted Editor */}
+            <SyntaxCodeEditor
+              id="coding-practice-editor"
+              ariaLabel="Solution code editor"
+              value={currentCode}
+              language={language}
+              placeholder={t.codingPractice.editorPlaceholder}
+              onChange={handleCodeChange}
+              textareaRef={editorRef}
+              animateKey={`${activeProblem.id}:${language}:${resetAnimCounter}`}
+              minHeightClass="min-h-[320px]"
+              maxHeightClass="max-h-[380px]"
+            />
 
             {/* Run & Submit Footer Bar */}
-            <div className="px-4 py-3 bg-slate-800/70 border-t border-slate-800 flex flex-wrap items-center justify-between gap-3">
-              <span className="text-xs text-slate-400">
-                Reads from standard input (stdin) and compares stdout against test cases.
-              </span>
+            <div className="px-4 py-3 bg-[#0d1530] border-t border-indigo-500/20 flex flex-wrap items-center justify-between gap-3">
+              <span className="text-xs text-slate-400">{t.codingPractice.stdinHint}</span>
 
               <div className="flex items-center gap-2.5 ml-auto">
                 <button
                   type="button"
                   onClick={() => executeCode('run')}
                   disabled={executingMode !== null || !currentCode.trim()}
-                  className="inline-flex items-center gap-2 px-4 py-2 text-xs sm:text-sm font-semibold text-slate-100 bg-slate-700 hover:bg-slate-600 rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap"
+                  className="inline-flex items-center gap-2 px-4 py-2 text-xs sm:text-sm font-semibold text-slate-100 bg-[#1a2650] hover:bg-[#24346a] border border-indigo-400/25 rounded-xl active:scale-[0.98] transition-all disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap"
                 >
                   {executingMode === 'run' ? (
                     <>
                       <Loader2 className="w-4 h-4 animate-spin" />
-                      Running...
+                      {t.codingPractice.running}
                     </>
                   ) : (
                     <>
                       <Play className="w-4 h-4" />
-                      Run Code
+                      {t.codingPractice.runCode}
                     </>
                   )}
                 </button>
@@ -535,17 +629,17 @@ export function CodingPracticeSection() {
                   type="button"
                   onClick={() => executeCode('submit')}
                   disabled={executingMode !== null || !currentCode.trim()}
-                  className="inline-flex items-center gap-2 px-4 py-2 text-xs sm:text-sm font-semibold text-white bg-sky-600 hover:bg-sky-700 rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap"
+                  className="futuristic-btn-primary inline-flex items-center gap-2 px-4 py-2 text-xs sm:text-sm font-semibold rounded-xl disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap"
                 >
                   {executingMode === 'submit' ? (
                     <>
                       <Loader2 className="w-4 h-4 animate-spin" />
-                      Submitting...
+                      {t.codingPractice.submitting}
                     </>
                   ) : (
                     <>
-                      <Send className="w-4 h-4" />
-                      Submit Code
+                      <Send className="w-4 h-4 icon-glow" />
+                      {t.codingPractice.submitCode}
                     </>
                   )}
                 </button>
@@ -554,14 +648,15 @@ export function CodingPracticeSection() {
           </div>
 
           {/* Output & Test Case Results Card */}
-          <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+          <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-4 shadow-sm">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
-              <h3 className="text-sm font-bold text-slate-900">Output &amp; Test Results</h3>
+              <h3 className="text-sm font-bold text-slate-900">{t.codingPractice.outputTitle}</h3>
 
               {executionResult && (
                 <div className="flex items-center gap-3">
                   <span className="text-xs text-slate-600 tabular-nums">
-                    {executionResult.passedCount}/{executionResult.totalCount} test cases passed
+                    {executionResult.passedCount}/{executionResult.totalCount}{' '}
+                    {t.codingPractice.testCasesPassed}
                   </span>
                   <span
                     className={`inline-flex items-center gap-1.5 text-sm font-bold ${
@@ -585,7 +680,29 @@ export function CodingPracticeSection() {
               )}
             </div>
 
-            {apiError ? (
+            {executingMode !== null ? (
+              <div className="space-y-3 py-2" aria-busy="true">
+                <div className="flex items-center gap-2.5 text-xs sm:text-sm font-semibold text-sky-700">
+                  <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                  <span>
+                    {executingMode === 'submit'
+                      ? isHi
+                        ? 'सभी टेस्ट केस पर आपका समाधान जांचा जा रहा है...'
+                        : 'Evaluating your solution against all test cases...'
+                      : isHi
+                        ? 'उदाहरण टेस्ट केस चलाए जा रहे हैं...'
+                        : 'Running your code against sample test cases...'}
+                  </span>
+                </div>
+                <div className="loading-shimmer-track">
+                  <div className="loading-shimmer-bar" />
+                </div>
+                <div className="space-y-2.5 animate-pulse pt-1">
+                  <div className="h-11 rounded-lg bg-slate-100 border border-slate-200" />
+                  <div className="h-20 rounded-lg bg-slate-50 border border-slate-200" />
+                </div>
+              </div>
+            ) : apiError ? (
               <div
                 role="alert"
                 className="p-4 rounded-lg bg-red-50 border border-red-200 text-sm text-red-800 flex items-start gap-2.5"
@@ -595,44 +712,79 @@ export function CodingPracticeSection() {
               </div>
             ) : !executionResult ? (
               <div className="py-6 text-center text-sm text-slate-500 space-y-1">
-                <p className="font-medium text-slate-700">
-                  Write your solution above and click Run Code or Submit Code.
-                </p>
-                <p className="text-xs text-slate-500">
-                  Run Code tests sample inputs; Submit Code evaluates all sample and hidden test cases.
-                </p>
+                <p className="font-medium text-slate-700">{t.codingPractice.emptyTitle}</p>
+                <p className="text-xs text-slate-500">{t.codingPractice.emptyDesc}</p>
               </div>
             ) : executionResult.compileError ? (
-              <div className="space-y-2">
-                <div className="text-xs font-semibold text-red-700">Compilation Error</div>
+              <div className="space-y-2 drawer-enter">
+                <div className="text-xs font-semibold text-red-700">
+                  {t.codingPractice.compileError}
+                </div>
                 <pre className="p-3.5 rounded-lg bg-red-50 border border-red-200 text-red-900 font-mono text-xs overflow-x-auto whitespace-pre-wrap">
                   {executionResult.compileError}
                 </pre>
               </div>
             ) : (
-              <div className="space-y-4">
-                {/* Verdict Summary Banner */}
+              <div className="space-y-4 drawer-enter">
+                {/* Instant Verdict & XP Feedback Banner */}
                 <div
-                  className={`p-3.5 rounded-lg border flex items-center justify-between gap-3 text-sm ${
+                  className={`p-4 rounded-xl border space-y-3 text-sm ${
                     executionResult.verdict === 'Accepted'
                       ? 'bg-emerald-50 border-emerald-200 text-emerald-950'
                       : 'bg-red-50 border-red-200 text-red-950'
                   }`}
                 >
-                  <div className="flex items-center gap-2 font-semibold">
-                    {executionResult.verdict === 'Accepted' ? (
-                      <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
-                    ) : (
-                      <XCircle className="w-4 h-4 text-red-700 shrink-0" />
-                    )}
-                    <span>
-                      {executionResult.verdict === 'Accepted'
-                        ? executionResult.mode === 'submit'
-                          ? 'Accepted — All test cases passed!'
-                          : 'Accepted on sample test cases — Ready to submit!'
-                        : `${executionResult.verdict} — ${executionResult.passedCount} of ${executionResult.totalCount} test cases passed`}
-                    </span>
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-2 font-semibold">
+                      {executionResult.verdict === 'Accepted' ? (
+                        <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
+                      ) : (
+                        <XCircle className="w-4 h-4 text-red-700 shrink-0" />
+                      )}
+                      <span>
+                        {executionResult.verdict === 'Accepted'
+                          ? executionResult.mode === 'submit'
+                            ? t.codingPractice.acceptedSubmit
+                            : t.codingPractice.acceptedSample
+                          : `${executionResult.verdict} — ${executionResult.passedCount}/${executionResult.totalCount} ${t.codingPractice.testCasesPassed}`}
+                      </span>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      {executionResult.verdict === 'Accepted' && executionResult.mode === 'submit' && (
+                        <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-700">
+                          <Zap className="w-3.5 h-3.5 icon-glow" />
+                          +100 XP
+                        </span>
+                      )}
+                      {executionResult.verdict === 'Accepted' && nextUnsolvedProblem && (
+                        <button
+                          type="button"
+                          onClick={() => handleSelectProblem(nextUnsolvedProblem.id)}
+                          className="futuristic-btn-primary inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer whitespace-nowrap"
+                        >
+                          <span>{isHi ? 'अगला प्रश्न' : 'Next Challenge'}</span>
+                          <ArrowRight className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
                   </div>
+
+                  {/* Animated Pass-Ratio Progress Bar */}
+                  {executionResult.totalCount > 0 && (
+                    <div className="h-1.5 w-full bg-white/70 rounded-full overflow-hidden">
+                      <div
+                        className={`h-full rounded-full transition-all duration-500 ${
+                          executionResult.verdict === 'Accepted'
+                            ? 'bg-emerald-500'
+                            : 'bg-red-500'
+                        }`}
+                        style={{
+                          width: `${Math.round((executionResult.passedCount / executionResult.totalCount) * 100)}%`,
+                        }}
+                      />
+                    </div>
+                  )}
                 </div>
 
                 {/* Test Case Tabs */}
@@ -675,24 +827,30 @@ export function CodingPracticeSection() {
 
                         {activeCase.isHidden ? (
                           <p className="text-xs text-slate-600">
-                            Hidden test case details are kept private. Status: {activeCase.status}.
+                            {t.codingPractice.hiddenCaseNote} {activeCase.status}.
                           </p>
                         ) : (
                           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                             <div className="space-y-1">
-                              <div className="text-xs font-medium text-slate-600">Input</div>
+                              <div className="text-xs font-medium text-slate-600">
+                                {t.codingPractice.inputCol}
+                              </div>
                               <pre className="p-2.5 rounded bg-white border border-slate-200 font-mono text-xs text-slate-800 overflow-x-auto">
                                 {activeCase.input || '(empty)'}
                               </pre>
                             </div>
                             <div className="space-y-1">
-                              <div className="text-xs font-medium text-slate-600">Expected Output</div>
+                              <div className="text-xs font-medium text-slate-600">
+                                {t.codingPractice.expectedCol}
+                              </div>
                               <pre className="p-2.5 rounded bg-white border border-slate-200 font-mono text-xs text-slate-800 overflow-x-auto">
                                 {activeCase.expectedOutput || '(empty)'}
                               </pre>
                             </div>
                             <div className="space-y-1">
-                              <div className="text-xs font-medium text-slate-600">Your Output</div>
+                              <div className="text-xs font-medium text-slate-600">
+                                {t.codingPractice.yourOutputCol}
+                              </div>
                               <pre
                                 className={`p-2.5 rounded border font-mono text-xs overflow-x-auto ${
                                   activeCase.passed
@@ -708,7 +866,9 @@ export function CodingPracticeSection() {
 
                         {activeCase.stderr && (
                           <div className="space-y-1">
-                            <div className="text-xs font-medium text-red-700">Runtime Error / stderr</div>
+                            <div className="text-xs font-medium text-red-700">
+                              {t.codingPractice.stderrLabel}
+                            </div>
                             <pre className="p-2.5 rounded bg-red-50 border border-red-200 font-mono text-xs text-red-900 overflow-x-auto whitespace-pre-wrap">
                               {activeCase.stderr}
                             </pre>
